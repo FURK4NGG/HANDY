@@ -434,3 +434,14 @@ Bu sonuç şunları doğrular:
 - Cihaz token doğrulaması başarılı.
 - Multipart fotoğraf isteği kabul ediliyor.
 - Binary dosya file anahtarıyla n8n'e ulaşıyor.
+
+
+[x] n8n.furk4ngg.me üzerinden n8n'e erişim
+[x] n8n systemd servisinin çalışır hale getirilmesi
+[x] NON_PAYLOAD_SIZE_MAX=300M ayarı
+[x] N8N_DEFAULT_BINARY_DATA_MODE=filesystem ayarı
+[x] N8N_BLOCK_ENV_ACCESS_IN_NODE=false ayarı
+[x] XIAO_DEVICE_TOKEN ile cihaz doğrulaması
+[x] systemctl edit yerine nano ile override düzenleme yöntemi
+[x] Webhook workflow'un oluşturulması/etkinleştirilmesi
+[x] Multipart fotoğraf yüklemesinin HTTP 200 ile test edilmesi
