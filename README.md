@@ -305,3 +305,132 @@ Kaynak kodun statik kontrollerinin yapılmış olması, Arduino IDE'de başarıl
 - Kamera sürücüsünün iş bitiminde kapatılması
 - SD kartta yalnızca gereksiz geçici dosyaların temizlenmesi
 Önceki çalışan sürümü ve SD kart yedeğini, yeni sürümün donanım testleri tamamlanana kadar saklayın.
+
+
+
+
+1. n8n erişimi ve servis
+- n8n adresi: https://n8n.furk4ngg.me
+- Webhook: POST https://n8n.furk4ngg.me/webhook/xiao-media
+- systemd servis adı: n8n
+Servis durumunu kontrol et:
+systemctl status n8n
+Alan adı bir aşamada 502 döndürdü; servis/erişim tekrar sağlandı ve
+sonraki webhook testlerinde n8n'e ulaşıldı. Şu an için 502 sorununu
+yeniden çözmeye çalışma; tekrar oluşursa servis ve ters proxy loglarını
+kontrol et.
+2. n8n servis ayarları
+n8n için aşağıdaki ortam ayarları kullanıldı:
+NODE_ENV=production
+NON_PAYLOAD_SIZE_MAX=300M
+N8N_DEFAULT_BINARY_DATA_MODE=filesystem
+N8N_BLOCK_ENV_ACCESS_IN_NODE=false
+Cihaz doğrulaması için ayrıca XIAO_DEVICE_TOKEN ortam değişkeni
+kullanılıyor.
+Önemli: systemctl edit yerine nano
+systemctl edit n8n ile düzenleme denemesi geçici dosya boş kaldığı
+için kaydedilemedi. Bu nedenle systemd override dosyasını doğrudan
+nano ile düzenledik.
+
+Dosyayı aç:
+nano /etc/systemd/system/n8n.service.d/override.conf
+Dosyada [Service] bölümünün altında ortam değişkenleri şu biçimde
+bulunmalı:
+[Service]
+Environment="NODE_ENV=production"
+Environment="NON_PAYLOAD_SIZE_MAX=300M"
+Environment="N8N_DEFAULT_BINARY_DATA_MODE=filesystem"
+Environment="N8N_BLOCK_ENV_ACCESS_IN_NODE=false"
+Environment="XIAO_DEVICE_TOKEN=BURAYA_URETILEN_TOKEN"
+BURAYA_URETILEN_TOKEN yazan yere 3. bölümde üretilen gerçek token'ı
+koy. Dosyayı kaydetmek için Ctrl+O, Enter; çıkmak için Ctrl+X.
+Dosyada zaten [Service] bölümü varsa ikinci bir [Service] başlığı
+ekleme. Yeni Environment= satırlarını mevcut bölümün altına ekle.
+
+Değişiklikleri systemd'ye uygula ve n8n'i yeniden başlat:
+systemctl daemon-reload
+systemctl restart n8n
+systemctl status n8n --no-pager
+3. Cihaz token'ı oluşturma
+Token, XIAO cihazının webhook'a kendini tanıtması için kullanılan gizli
+anahtardır. Sunucu ve XIAO tarafında aynı değer bulunmalıdır.
+
+Sunucuda güvenli ve rastgele bir token üret:
+openssl rand -hex 32
+Terminalde çıkan uzun hex dizisi yeni XIAO_DEVICE_TOKEN değeridir.
+1. Çıkan değeri geçici ve güvenli bir yere kopyala.
+2.
+   2. bölümdeki override.conf dosyasında
+      Environment="XIAO_DEVICE_TOKEN=..." satırına yapıştır.
+3. Dosyayı kaydet.
+4. systemctl daemon-reload ve systemctl restart n8n komutlarını
+   çalıştır.
+5. Aynı token'ı XIAO firmware ayarlarında XIAO_DEVICE_TOKEN/cihaz
+   token alanına gir. Firmware tarafındaki değişken adı farklıysa
+   firmware'in beklediği ayar alanını kullan; değer aynı olmalı.
+6. Token'ı sohbet, ekran görüntüsü veya herkese açık dosyada paylaşma.
+Token'ın servise yüklendiğini kontrol et
+Aşağıdaki komut gerçek token'ı göstermeden yalnızca tanımlı olup
+olmadığını kontrol eder:
+systemctl show n8n -p Environment --value | tr ' ' '\n' | grep '^XIAO_DEVICE_TOKEN=' | sed 's/=.*/=TANIMLI/'
+Beklenen çıktı:
+XIAO_DEVICE_TOKEN=TANIMLI
+Hiç çıktı gelmiyorsa servis ortamına token yüklenmemiştir.
+override.conf dosyasını, [Service] bölümünü ve servis yeniden
+başlatma adımlarını kontrol et.
+Token hatası
+Token eksik veya uyuşmuyorsa webhook şu tür yanıt verir:
+{
+  "ok": false,
+  "status": 401,
+  "error": "Unauthorized: configure XIAO_DEVICE_TOKEN and send X-Device-Token."
+}
+Bu durumda: - XIAO_DEVICE_TOKEN systemd ortamında tanımlı mı? - n8n
+yeniden başlatıldı mı? - İstek X-Device-Token başlığıyla aynı değeri
+gönderiyor mu?
+
+kontrol et.
+4. Webhook ve workflow
+n8n üzerinde XIAO Sense - Media Ingest (starter) adlı workflow
+kullanıldı.
+
+Temel akış:
+1. XIAO Media Webhook
+2. Validate device and upload
+İlk denemelerde doğrulama node'unda environment değişkenlerine erişim
+hatası görüldü. Daha sonra bu engel aşıldı ve token doğrulaması çalıştı.
+
+Workflow şu an starter/dosya kabul etme aşamasında. AI, STT ve video
+işleme adımları henüz tamamlanmış değil.
+5. Webhook testleri
+5.1 JSON testi
+İlk JSON denemelerinde 500, 401 ve 422 hataları görüldü. 401
+token doğrulama, 422 ise istek gövdesinin biçimiyle ilgiliydi.
+5.2 Multipart fotoğraf testi
+Dosya gönderirken curl -F kullan. Bu durumda
+Content-Type: application/json başlığını ekleme; multipart başlığını
+ve boundary bilgisini curl kendi oluşturur.
+
+Dosyanın mevcut olduğunu kontrol et:
+ls -lh /tmp/test.jpg
+Tek satır test komutu:
+curl -i -X POST 'https://n8n.furk4ngg.me/webhook/xiao-media' -H 'X-Device-Token: TOKEN' -F 'kind=photo' -F 'filename=test.jpg' -F 'mediaId=test-001' -F 'file=@/tmp/test.jpg;type=image/jpeg'
+TOKEN yerine 3. bölümde ürettiğin gerçek token'ı kullan.
+5.3 Başarılı test sonucu
+Son multipart testinde HTTP/2 200 alındı. Yanıtın önemli alanları:
+{
+  "ok": true,
+  "accepted": true,
+  "kind": "photo",
+  "filename": "test.jpg",
+  "mediaId": "test-001",
+  "hasPairedAudio": false,
+  "binaryKeys": ["file"],
+  "note": "Upload received. AI/STT processing modes are not configured in this starter workflow."
+}
+Bu sonuç şunları doğrular:
+- HTTPS alan adına erişiliyor.
+- Webhook yolu doğru.
+- Cihaz token doğrulaması başarılı.
+- Multipart fotoğraf isteği kabul ediliyor.
+- Binary dosya file anahtarıyla n8n'e ulaşıyor.
